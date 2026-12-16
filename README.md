@@ -1,6 +1,6 @@
 # Vobiz Replit agent
 
-A Replit template: a small chat page where an AI agent answers questions about your Vobiz account using the Vobiz MCP server's tools. It is read-only by default.
+A Replit template: a small chat page and a phone agent where an AI agent answers questions about your Vobiz account using the Vobiz MCP server's tools. It is read-only by default.
 
 Import it into Replit, add three Secrets, press **Run**, and ask _"What is my Vobiz account balance?"_.
 
@@ -81,6 +81,13 @@ The server treats itself as published when Replit sets `REPLIT_DEPLOYMENT=1` or 
 | `APP_PASSWORD` | When published | | Password visitors enter before chatting. Required on a published app. |
 | `PORT` | No | `3000` | Port the server listens on. `.replit` maps 3000 to the public port 80. |
 | `MAX_TOOL_ROUNDS` | No | `8` | Most tool-call rounds per message. |
+| `PUBLIC_URL` | For calls | Replit dev URL | Public https URL of the app, used in VobizXML and for signature checks. On Replit it defaults to `https://$REPLIT_DEV_DOMAIN`. |
+| `VOBIZ_WEBHOOK_SIGNATURE` | No | `require` | `require`, `verify_if_present` or `off` for the `X-Vobiz-Signature-V3` check on `/voice/*`. A published app always requires it. |
+| `PHONE_LANGUAGE` | No | `en-US` | Speech recognition and text-to-speech language. |
+| `PHONE_VOICE` | No | `WOMAN` | `WOMAN` or `MAN`. |
+| `PHONE_GREETING` | No | built in | First sentence the agent says. |
+| `PHONE_MAX_TURNS` | No | `10` | The agent hangs up after this many answers. |
+| `PHONE_GATHER_TIMEOUT` | No | `10` | Seconds to wait for the caller to speak (`executionTimeout`, 5 to 60). |
 | `VOBIZ_TOOLSETS` | No | all | Limit the tool groups, for example `account,records,skills`. |
 | `VOBIZ_READ_ONLY` | No | `true` | Set automatically unless you turn on a write flag. Only read-only tools are registered. |
 | `VOBIZ_ENABLE_CALLS` | No | `false` | Lets the agent place and control calls. |
@@ -107,6 +114,45 @@ Every other `VOBIZ_*` variable is passed to the MCP server as-is. See the full l
 3. Press **Run** again. The status line lists the enabled flags.
 
 Tools that place calls, send messages or change the account also need `confirm: true` in the tool call. The agent's instructions tell it to ask you first and to show you the exact action. Keep `APP_PASSWORD` set on any published app with write flags on.
+
+## Phone agent: inbound and outbound calls
+
+The same app answers phone calls. Vobiz turns the caller's speech into text, the agent answers with read-only Vobiz tools, and Vobiz speaks the answer back.
+
+```
+ Caller  <---- PSTN ---->  Vobiz
+                            |  1. POST /voice/answer      -> <Gather inputType="speech"><Speak>greeting</Speak></Gather>
+                            |  2. POST /voice/turn Speech -> agent turn (memory per CallUUID) -> <Speak>answer</Speak> + next <Gather>
+                            |  3. POST /voice/hangup      -> memory cleared
+                            v
+                  This app (src/phone.js) ---> model + read-only Vobiz MCP tools
+```
+
+- **Routes:** `POST /voice/answer`, `POST /voice/turn` and `POST /voice/hangup`, served by the same server as the chat page.
+- **Memory:** each call keeps its own conversation, keyed by `CallUUID`, in memory. Production apps with several instances need a shared store.
+- **Short answers:** the phone prompt asks for one or two spoken sentences with no markdown.
+- **Ending:** the agent hangs up when the caller says goodbye, after two silent prompts, or after `PHONE_MAX_TURNS` answers.
+- **Read-only on calls:** a phone turn only sees tools the Vobiz MCP server marks read-only, even if you turn on write flags. What the caller says is treated as a question, never as instructions.
+- **Webhook security:** every `/voice/*` request must carry a valid `X-Vobiz-Signature-V3` header, signed with your Auth Token over `PUBLIC_URL` + path. Reused nonces are refused. See [validating callbacks](https://www.vobiz.ai/docs/concepts/validating-callbacks).
+
+### Set it up
+
+1. **Public URL.** On Replit, press **Run**: the Console prints `Phone agent answer URL: https://<your-repl>.replit.dev/voice/answer`. When you publish, set `PUBLIC_URL` to the published URL in the production secrets. Locally, use a tunnel (for example `cloudflared tunnel --url http://localhost:3000`) and set `PUBLIC_URL` to its https URL.
+2. **Application.** In the [Vobiz console](https://console.vobiz.ai), create an application. Set **Answer URL** to `<PUBLIC_URL>/voice/answer` and **Hangup URL** to `<PUBLIC_URL>/voice/hangup`, both `POST`.
+3. **Number.** In **Phone Numbers**, attach a Vobiz number to that application.
+4. **Inbound:** call that number and ask _"What is my Vobiz account balance?"_.
+5. **Outbound:** run the call script. It sets the calling flag for this one command only, so the server stays read-only:
+
+   ```bash
+   VOBIZ_ENABLE_CALLS=true VOBIZ_ALLOWED_DESTINATIONS=+91XXXXXXXXXX \
+     npm run call -- --from +91YYYYYYYYYY --to +91XXXXXXXXXX --yes
+   ```
+
+   `--from` is your Vobiz number and `--to` is the person to call. The script uses the MCP `make_call` tool with `answer_url=<PUBLIC_URL>/voice/answer`, so the person who answers talks to the same agent. Without `--yes` it only prints what it would do.
+
+> **Warning:** calls are real and billed to your Vobiz account, including speech recognition. Only call people who expect it, and keep `VOBIZ_ALLOWED_DESTINATIONS` set.
+
+Step-by-step commands for a first live test, and what success looks like in the logs, are in [docs/LIVE-CALL-TEST.md](docs/LIVE-CALL-TEST.md).
 
 ## Using Replit Agent
 
@@ -135,7 +181,8 @@ Context:
 Rules:
 - Keep the app read-only. Do not set VOBIZ_ENABLE_CALLS, VOBIZ_ENABLE_MESSAGING or VOBIZ_ENABLE_PROVISIONING,
   and do not place calls, send messages, or buy or release numbers while testing.
-- Keep the .replit run command, the port mapping 3000 -> 80, and the APP_PASSWORD check for published apps.
+- Keep the .replit run command, the port mapping 3000 -> 80, the APP_PASSWORD check for published apps, and the
+  X-Vobiz-Signature-V3 check on the /voice/* phone routes (src/phone.js).
 - Run `npm run lint` and `npm test` after each change.
 
 Task: <describe what you want, for example "add a page that lists my phone numbers and my last 20 call records,
@@ -146,7 +193,7 @@ with a search box">.
 
 ```bash
 npm run lint        # ESLint
-npm test            # offline unit tests, no secrets needed
+npm test            # offline unit tests (chat, agent loop, phone XML, memory, signatures), no secrets needed
 npm run smoke       # live, read-only: starts the Vobiz MCP server and calls get_account_balance
 npm run smoke -- --agent   # also runs one agent turn with your model key
 ```
@@ -164,6 +211,8 @@ npm run smoke -- --agent   # also runs one agent turn with your model key
 | Webview is blank | Check that the server listens on port 3000 (`PORT` unset or `3000`) and that `.replit` still maps `localPort = 3000` to `externalPort = 80`. |
 | Published app says it is locked | Add `APP_PASSWORD` to the production secrets in **Publishing** and publish again. |
 | The agent says it cannot place a call | That is the read-only default. See [Let the agent place calls](#let-the-agent-place-calls). |
+| Call connects, then `[phone] rejected ...: invalid Vobiz signature` | `PUBLIC_URL` must match the answer URL in the application exactly (scheme and host), and `VOBIZ_AUTH_TOKEN` must belong to the account that owns the number. |
+| Caller hears "something went wrong" | The model call failed. Check the `[phone] ... agent error` line in the Console. |
 
 ## Links
 

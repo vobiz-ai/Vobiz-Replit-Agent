@@ -52,12 +52,13 @@ function parseArgs(raw) {
  * @param {{chat: {completions: {create: Function}}}} opts.openai OpenAI client
  * @param {{tools: object[], callTool: Function}} opts.vobiz connected Vobiz MCP client
  * @param {{role: "user"|"assistant", content: string}[]} opts.messages chat history, last one from the user
+ * @param {string} [opts.instructions] system prompt (defaults to the web chat prompt)
  * @returns {Promise<{reply: string, toolCalls: {name: string, ok: boolean}[]}>}
  */
-export async function runTurn({ openai, vobiz, messages, model, maxToolRounds = 8 }) {
+export async function runTurn({ openai, vobiz, messages, model, maxToolRounds = 8, instructions = INSTRUCTIONS }) {
   const tools = toOpenAITools(vobiz.tools);
   const history = [
-    { role: "system", content: INSTRUCTIONS },
+    { role: "system", content: instructions },
     ...messages.map(({ role, content }) => ({ role, content: String(content) })),
   ];
   const toolCalls = [];

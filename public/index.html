@@ -84,7 +84,8 @@
       setTimeout(refreshStatus, 2000);
     } else {
       statusEl.textContent = "Connected: " + s.toolCount + " Vobiz tools. " +
-        (s.writeFlags.length ? "Enabled: " + s.writeFlags.join(", ") + ". Calls and messages are real." : "Read-only mode.");
+        (s.writeFlags.length ? "Enabled: " + s.writeFlags.join(", ") + ". Calls and messages are real." : "Read-only mode.") +
+        (s.phoneAnswerUrl ? " Phone answer URL: " + s.phoneAnswerUrl : " Set PUBLIC_URL to enable the phone agent.");
     }
     if (s.passwordRequired && !password) password = prompt("App password") || "";
   }

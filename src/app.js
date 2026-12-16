@@ -19,7 +19,7 @@ function samePassword(given, expected) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-async function readJson(req) {
+async function readBody(req) {
   let size = 0;
   const chunks = [];
   for await (const chunk of req) {
@@ -27,8 +27,13 @@ async function readJson(req) {
     if (size > MAX_BODY_BYTES) throw Object.assign(new Error("Request body too large"), { status: 413 });
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readJson(req) {
+  const text = await readBody(req);
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+    return JSON.parse(text || "{}");
   } catch {
     throw Object.assign(new Error("Body must be JSON"), { status: 400 });
   }
@@ -54,8 +59,9 @@ export function validateMessages(messages) {
  * @param {string[]} opts.writeFlags enabled write flags, shown on the page
  * @param {(messages: object[]) => Promise<{reply: string, toolCalls: object[]}>} opts.chat
  * @param {() => {ready: boolean, error?: string, toolCount?: number}} opts.status
+ * @param {Function} [opts.phone] handler from createPhoneHandler() for POST /voice/*
  */
-export function createApp({ config, deployment, writeFlags, chat, status }) {
+export function createApp({ config, deployment, writeFlags, chat, status, phone, phoneAnswerUrl = "" }) {
   const needsPassword = Boolean(config.appPassword);
   const lockedDeployment = deployment && !needsPassword;
 
@@ -76,6 +82,7 @@ export function createApp({ config, deployment, writeFlags, chat, status }) {
           writeFlags,
           passwordRequired: needsPassword,
           lockedDeployment,
+          phoneAnswerUrl,
         });
       }
       if (req.method === "POST" && url.pathname === "/api/chat") {
@@ -94,6 +101,14 @@ export function createApp({ config, deployment, writeFlags, chat, status }) {
         const s = status();
         if (!s.ready) return send(res, 503, { error: s.error ?? "Vobiz MCP server is still starting. Try again." });
         return send(res, 200, await chat(body.messages));
+      }
+      if (req.method === "POST" && phone && url.pathname.startsWith("/voice/")) {
+        if (!["/voice/answer", "/voice/turn", "/voice/hangup"].includes(url.pathname)) {
+          return send(res, 404, { error: "Not found" });
+        }
+        const form = new URLSearchParams(await readBody(req));
+        const out = await phone({ pathname: url.pathname, query: url.searchParams, headers: req.headers, form });
+        return send(res, out.status, out.body, out.type);
       }
       return send(res, 404, { error: "Not found" });
     } catch (err) {
