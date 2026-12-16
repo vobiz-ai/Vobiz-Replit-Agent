@@ -1,0 +1,29 @@
+{
+  "name": "vobiz-replit-agent",
+  "version": "0.1.0",
+  "description": "Replit template: a chat page and a phone agent where an OpenAI-compatible model uses Vobiz MCP tools (read-only by default).",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "start:deploy": "node src/server.js --deployment",
+    "lint": "eslint .",
+    "test": "node --test \"test/*.test.js\"",
+    "smoke": "node scripts/smoke.js",
+    "call": "node scripts/call.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@vobiz/mcp": "1.4.3",
+    "openai": "7.75.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.0"
+  }
+}
