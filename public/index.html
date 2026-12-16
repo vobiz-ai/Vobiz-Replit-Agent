@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vobiz agent</title>
+  <style>
+    :root { --bg: #f7f7f8; --card: #fff; --text: #1a1a1a; --muted: #666; --accent: #4f46e5; --user: #eef2ff; --border: #e3e3e8; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #111214; --card: #1b1c1f; --text: #ececec; --muted: #9a9aa2; --accent: #8b87ff; --user: #23233a; --border: #2c2d31; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    main { max-width: 760px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; min-height: 100vh; }
+    h1 { font-size: 20px; margin: 8px 0 4px; }
+    #status { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+    #status.warn { color: #c2410c; }
+    #log { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+    .msg { padding: 10px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--border); white-space: pre-wrap; word-wrap: break-word; }
+    .user { background: var(--user); align-self: flex-end; max-width: 85%; }
+    .tools { color: var(--muted); font-size: 12px; margin-top: 6px; }
+    .examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+    .examples button { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+    form { display: flex; gap: 8px; position: sticky; bottom: 0; background: var(--bg); padding: 12px 0; }
+    input { flex: 1; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
+    form button { padding: 10px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+    form button:disabled { opacity: .6; cursor: default; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Vobiz agent</h1>
+  <div id="status">Checking the Vobiz MCP server...</div>
+  <div class="examples">
+    <button type="button">What is my Vobiz account balance?</button>
+    <button type="button">List my phone numbers</button>
+    <button type="button">Show my last 5 call records</button>
+  </div>
+  <div id="log" aria-live="polite"></div>
+  <form id="form">
+    <label for="q" hidden>Message</label>
+    <input id="q" autocomplete="off" placeholder="Ask about your Vobiz account..." required>
+    <button id="send">Send</button>
+  </form>
+</main>
+<script>
+  const log = document.getElementById("log");
+  const statusEl = document.getElementById("status");
+  const form = document.getElementById("form");
+  const input = document.getElementById("q");
+  const sendBtn = document.getElementById("send");
+  const history = [];
+  let password = "";
+
+  function add(role, text, tools) {
+    const div = document.createElement("div");
+    div.className = "msg " + role;
+    div.textContent = text;
+    if (tools && tools.length) {
+      const t = document.createElement("div");
+      t.className = "tools";
+      t.textContent = "Tools used: " + tools.map((c) => c.name + (c.ok ? "" : " (failed)")).join(", ");
+      div.appendChild(t);
+    }
+    log.appendChild(div);
+    div.scrollIntoView({ block: "end" });
+  }
+
+  async function refreshStatus() {
+    const s = await fetch("/api/health").then((r) => r.json()).catch(() => null);
+    if (!s) return;
+    statusEl.className = "";
+    if (s.missingSecrets.length) {
+      statusEl.className = "warn";
+      statusEl.textContent = "Add these Replit Secrets, then press Run again: " + s.missingSecrets.join(", ");
+    } else if (s.lockedDeployment) {
+      statusEl.className = "warn";
+      statusEl.textContent = "This published app is locked. Set APP_PASSWORD in the deployment secrets.";
+    } else if (s.error) {
+      statusEl.className = "warn";
+      statusEl.textContent = s.error;
+    } else if (!s.vobizReady) {
+      statusEl.textContent = "Starting the Vobiz MCP server...";
+      setTimeout(refreshStatus, 2000);
+    } else {
+      statusEl.textContent = "Connected: " + s.toolCount + " Vobiz tools. " +
+        (s.writeFlags.length ? "Enabled: " + s.writeFlags.join(", ") + ". Calls and messages are real." : "Read-only mode.");
+    }
+    if (s.passwordRequired && !password) password = prompt("App password") || "";
+  }
+
+  async function ask(text) {
+    history.push({ role: "user", content: text });
+    add("user", text);
+    sendBtn.disabled = true;
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-app-password": password },
+        body: JSON.stringify({ messages: history.slice(-20) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      history.push({ role: "assistant", content: data.reply });
+      add("assistant", data.reply, data.toolCalls);
+    } catch (err) {
+      history.pop();
+      add("assistant", "Error: " + err.message);
+    } finally {
+      sendBtn.disabled = false;
+      input.focus();
+    }
+  }
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    ask(text);
+  });
+  document.querySelectorAll(".examples button").forEach((b) => b.addEventListener("click", () => ask(b.textContent)));
+  refreshStatus();
+</script>
+</body>
+</html>

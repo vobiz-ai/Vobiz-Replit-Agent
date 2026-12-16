@@ -1,0 +1,17 @@
+# Replit configuration. Import this repo, add the Secrets, press Run.
+modules = ["nodejs-22"]
+run = "npm install --no-audit --no-fund && npm start"
+entrypoint = "src/server.js"
+hidden = [".config", "node_modules", "package-lock.json"]
+
+[nix]
+channel = "stable-25_05"
+
+[[ports]]
+localPort = 3000
+externalPort = 80
+
+[deployment]
+deploymentTarget = "autoscale"
+build = ["npm", "ci", "--omit=dev", "--no-audit", "--no-fund"]
+run = ["npm", "run", "start:deploy"]
